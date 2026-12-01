@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job hunt control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm control room, a bulletin you act on
+   IDEA: a central-bank style bulletin with a single big lever
+   PICTURE: the action ledger with tick boxes, and the Run cycle button
+   COLOUR and TYPE: white / ink / deep teal; Libre Caslon titles, Inter body
+   LAYOUT: status strip, ledger + button, pipeline, shortlist, log */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e8eeee);--mut:light-dark(#5b636b,#93a3a6);--rule:light-dark(#dfe3e6,#24343a);--teal:light-dark(#0b5d63,#3fb5bd);--tint:light-dark(#eef5f5,#132226);--warn:light-dark(#a3370f,#f08a5d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.1;margin:0 0 .4em;text-wrap:balance}
+h1{font-size:clamp(30px,5vw,46px)}h2{font-size:24px;border-top:1px solid var(--ink);padding-top:14px;margin-top:8px}
+.mut{color:var(--mut);font-size:14px}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-block:1px solid var(--rule);margin:18px 0 8px}
+.strip div{padding:12px 14px;border-inline-start:1px solid var(--rule)}.strip div:first-child{border:0;padding-inline-start:0}
+.strip b{display:block;font:400 28px/1.1 "Libre Caslon Text",Georgia,serif;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.chip{border:1px solid var(--rule);background:none;color:var(--ink);border-radius:999px;padding:8px 14px;min-height:40px;font:inherit;font-size:14px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.act{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 10px;padding:14px 0;border-bottom:1px solid var(--rule)}
+.act input{width:24px;height:24px;margin:2px 10px;accent-color:var(--teal);cursor:pointer}
+.act input:disabled{cursor:default}
+.act .t{font-weight:600}.act .meta{font-size:13px;color:var(--mut)}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:4px;background:var(--tint);color:var(--teal);margin-inline-end:6px;white-space:nowrap}
+.st-done .t{text-decoration:line-through;color:var(--mut)}
+.st-declined{opacity:.55}
+.lever{position:sticky;top:16px;border:1px solid var(--ink);padding:20px}
+.big{display:block;width:100%;min-height:88px;border:0;background:var(--teal);color:#fff;font:600 22px/1.2 Inter,sans-serif;cursor:pointer;border-radius:6px;transition:transform .15s}
+.big:active{transform:scale(.98)}.big:disabled{opacity:.5;cursor:default}
+.btn{border:1px solid var(--ink);background:none;color:var(--ink);min-height:44px;padding:8px 14px;font:inherit;border-radius:4px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+input[type=text],input[type=password]{width:100%;min-height:44px;font:16px Inter,sans-serif;padding:8px 10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row>*{flex:1 1 160px}
+table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:start;font-weight:600;font-size:13px;color:var(--mut);border-bottom:1px solid var(--ink);padding:8px 6px}td{border-bottom:1px solid var(--rule);padding:9px 6px;vertical-align:top}
+.msg{min-height:1.4em;margin-top:10px;font-size:14px}.msg.err{color:var(--warn)}
+details{border-top:1px solid var(--rule);margin-top:24px;padding-top:10px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.log li{margin:4px 0}.log time{color:var(--mut);font-size:13px;white-space:nowrap;margin-inline-end:8px}
+.sample{font-size:13px;color:var(--warn)}
+@media(prefers-reduced-motion:reduce){.big{transition:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main class="band">
+  <h1 id="headline">Job hunt control</h1>
+  <p class="mut" id="sub">Tick the actions you want pursued, then run a cycle.</p>
+  <p class="sample" id="sampleNote" hidden>Showing built-in starting data. Connect the repo below to see live state.</p>
+  <div class="strip" id="strip"></div>
+
+  <div class="grid">
+    <section>
+      <h2>Suggested actions</h2>
+      <div class="filters" id="filters"></div>
+      <div id="actions"></div>
+    </section>
+    <aside class="lever">
+      <h2 style="border:0;padding:0">Next cycle</h2>
+      <p class="mut" id="leverInfo"></p>
+      <button class="big" id="run">Approve ticked &amp; run cycle</button>
+      <div class="row"><button class="btn" id="saveOnly">Save ticks only</button><button class="btn" id="decline">Decline ticked</button></div>
+      <div class="msg" id="msg" role="status"></div>
+      <p class="mut" id="lastCycle"></p>
+    </aside>
+  </div>
+
+  <h2 style="margin-top:36px">Applications</h2>
+  <div class="scroll"><table class="stack"><thead><tr><th>Company</th><th>Role</th><th>Channel</th><th>Stage</th><th>Updated</th><th>Files</th></tr></thead><tbody id="pipe"></tbody></table></div>
+
+  <h2 style="margin-top:36px">Shortlist</h2>
+  <div class="scroll"><table class="stack"><thead><tr><th>Company</th><th>Status</th><th>Added by</th><th>Notes</th></tr></thead><tbody id="cos"></tbody></table></div>
+  <div class="row"><input type="text" id="newCo" placeholder="Add a company to the shortlist" aria-label="Company name"><button class="btn" id="addCo" style="flex:0 0 auto">Add</button></div>
+
+  <h2 style="margin-top:36px">Activity log</h2>
+  <ul class="log" id="log"></ul>
+
+  <details id="settings">
+    <summary>Connection settings</summary>
+    <p class="mut">Use a fine-grained GitHub token with <b>Contents: Read and write</b> on the job-hunt repo only. It is stored in this browser only.</p>
+    <div class="row"><input type="text" id="repo" aria-label="Repository" placeholder="owner/repo"><input type="password" id="tok" aria-label="Token" placeholder="github_pat_…"></div>
+    <div class="row"><button class="btn" id="saveCfg">Connect</button><button class="btn" id="forget">Forget token</button></div>
+  </details>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{return localStorage.getItem(k)??d}catch{return d}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
+const SEED={
+ actions:{actions:[
+  {id:'a-0001',type:'profile',title:'Build professional profile from CV and interview answers',why:'Every CV and application is generated from this facts bank, so nothing gets invented.',status:'approved',updated:'2026-12-01'},
+  {id:'a-0002',type:'research',title:'Scan open AI-first roles at the 10 shortlisted companies',company:'All shortlisted',why:'Find live roles that match your profile, with location and remote eligibility.',status:'proposed',updated:'2026-12-01'},
+  {id:'a-0003',type:'research',title:'Define 3 to 5 target role types from profile and aspirations',why:'Gives each cycle a clear filter and a CV angle per role type.',status:'proposed',updated:'2026-12-01'},
+  {id:'a-0004',type:'research',title:'Suggest 10 more AI-first companies that fit the role types',why:'Widens the shortlist beyond the companies you named.',status:'proposed',updated:'2026-12-01'}]},
+ control:{cycle_requested:false,requested_at:null,last_cycle:null,cycle_count:0},
+ pipeline:{applications:[]},
+ targets:{companies:['ElevenLabs','Cencora','Directive','Artlist','General Dynamics Information Technology (GDIT)','Samsara','SandboxAQ','Arqlin','NetBox Labs','Morning Consult'].map(n=>({name:n,status:'shortlisted',source:'you',notes:''}))},
+ log:{entries:[{at:'2026-12-01T19:40:00Z',text:'Workspace set up. Waiting for CV and interview answers.'}]}
+};
+const FILES={actions:'state/actions.json',control:'state/control.json',pipeline:'state/pipeline.json',targets:'state/targets.json',log:'state/log.json'};
+let S=JSON.parse(JSON.stringify(SEED)),SHA={},live=false,filter='open',ticked=new Set();
+const cfg=()=>({repo:store.get('jh_repo','personalassistantnu-beep/job-hunt'),tok:store.get('jh_tok','')});
+const b64e=s=>btoa(unescape(encodeURIComponent(s))),b64d=s=>decodeURIComponent(escape(atob(s.replace(/\n/g,''))));
+async function gh(path,opt={}){const {repo,tok}=cfg();const r=await fetch(`https://api.github.com/repos/${repo}/contents/${path}`,{...opt,headers:{Authorization:`Bearer ${tok}`,Accept:'application/vnd.github+json',...(opt.headers||{})},cache:'no-store'});if(!r.ok){const e=new Error(`${r.status} on ${path}`);e.status=r.status;throw e}return r.json()}
+async function load(){const {tok}=cfg();if(!tok){live=false;render();return}
+ msg('Loading…');try{for(const [k,p] of Object.entries(FILES)){const j=await gh(p);SHA[k]=j.sha;S[k]=JSON.parse(b64d(j.content))}live=true;msg('')}catch(e){live=false;msg(e.status===401?'Token rejected. Check settings.':e.status===404?'Repo or state files not found. Check settings.':'Could not load: '+e.message,true)}render()}
+async function save(k,mut,note){for(let i=0;i<3;i++){mut(S[k]);try{const j=await gh(FILES[k],{method:'PUT',body:JSON.stringify({message:note,content:b64e(JSON.stringify(S[k],null,2)+'\n'),sha:SHA[k]})});SHA[k]=j.content.sha;return}catch(e){if(e.status!==409&&e.status!==422)throw e;const f=await gh(FILES[k]);SHA[k]=f.sha;S[k]=JSON.parse(b64d(f.content))}}throw new Error('Save conflict, please reload')}
+function msg(t,err){$('msg').textContent=t;$('msg').className='msg'+(err?' err':'')}
+const today=()=>new Date().toISOString().slice(0,10);
+const fmt=s=>{if(!s)return '—';const d=new Date(s);return isNaN(d)?esc(s):d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})};
+const LABEL={proposed:'Awaiting you',approved:'Approved',in_progress:'In progress',done:'Done',declined:'Declined'};
+function render(){
+ $('sampleNote').hidden=live;
+ const A=S.actions.actions||[],P=S.pipeline.applications||[],C=S.control||{};
+ const cnt=s=>A.filter(a=>a.status===s).length;
+ $('strip').innerHTML=[['Awaiting you',cnt('proposed')],['Approved, queued',cnt('approved')+cnt('in_progress')],['Applications',P.length],['Submitted',P.filter(a=>['submitted','interview','offer'].includes(a.stage)).length],['Cycles run',C.cycle_count||0]].map(([l,v])=>`<div><b>${esc(v)}</b><span class="mut">${esc(l)}</span></div>`).join('');
+ const F=[['open','Open'],['proposed','Awaiting you'],['approved','Approved'],['done','Done'],['all','All']];
+ $('filters').innerHTML=F.map(([k,l])=>`<button class="chip" data-f="${k}" aria-pressed="${filter===k}">${l}</button>`).join('');
+ const vis=A.filter(a=>filter==='all'||(filter==='open'?['proposed','approved','in_progress'].includes(a.status):a.status===filter));
+ $('actions').innerHTML=vis.length?vis.map(a=>{const can=a.status==='proposed';return `<label class="act st-${esc(a.status)}"><input type="checkbox" data-id="${esc(a.id)}" ${can?'':'disabled'} ${(!can&&a.status!=='declined')||ticked.has(a.id)?'checked':''}><div><div class="t">${esc(a.title)}</div><div class="meta"><span class="tag">${esc(LABEL[a.status]||a.status)}</span><span class="tag">${esc(a.type)}</span>${a.company?esc(a.company)+' · ':''}${a.role?esc(a.role)+' · ':''}${esc(a.updated||'')}</div>${a.why?`<div class="mut">${esc(a.why)}</div>`:''}${a.link?`<div class="meta"><a href="${esc(a.link)}" target="_blank" rel="noopener">Open listing</a></div>`:''}${a.result?`<div class="meta">Result: ${esc(a.result)}</div>`:''}</div></label>`}).join(''):'<p class="mut">Nothing here.</p>';
+ $('leverInfo').textContent=C.cycle_requested?`Cycle requested ${fmt(C.requested_at)}. It will be picked up at the next scheduled check.`:`${ticked.size} ticked. Running a cycle approves them and asks for the next round of work.`;
+ $('run').disabled=!live||!!C.cycle_requested&&ticked.size===0;
+ $('saveOnly').disabled=$('decline').disabled=!live||ticked.size===0;$('addCo').disabled=!live;
+ $('lastCycle').textContent=C.last_cycle?`Last cycle: ${C.last_cycle.finished?fmt(C.last_cycle.finished):'running'}. ${C.last_cycle.summary||''}`:'No cycle run yet.';
+ const STG={drafted:'Drafted',ready_for_you:'Ready for you to submit',submitted:'Submitted',interview:'Interview',offer:'Offer',closed:'Closed'};
+ $('pipe').innerHTML=P.length?P.map(p=>`<tr><td>${esc(p.company)}</td><td>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.role)}</a>`:esc(p.role)}</td><td>${esc(p.channel)}</td><td>${esc(STG[p.stage]||p.stage)}</td><td>${esc(p.updated)}</td><td>${[p.cv_path&&'CV',p.letter_path&&'Letter'].filter(Boolean).map(x=>esc(x)).join(', ')}</td></tr>`).join(''):'<tr><td colspan="6" class="mut">No applications yet.</td></tr>';
+ $('cos').innerHTML=(S.targets.companies||[]).map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.status)}</td><td>${esc(c.source==='you'?'You':'Claude')}</td><td>${esc(c.notes)}</td></tr>`).join('');
+ $('log').innerHTML=[...(S.log.entries||[])].reverse().slice(0,30).map(e=>`<li><time>${fmt(e.at)}</time>${esc(e.text)}</li>`).join('');
+}
+async function apply(newStatus,runCycle){
+ if(!live)return;const ids=[...ticked];msg('Saving…');
+ try{
+  if(ids.length)await save('actions',d=>{for(const a of d.actions)if(ids.includes(a.id)&&a.status==='proposed'){a.status=newStatus;a.updated=today()}},`dashboard: ${newStatus} ${ids.join(', ')}`);
+  if(runCycle)await save('control',d=>{d.cycle_requested=true;d.requested_at=new Date().toISOString()},'dashboard: request cycle');
+  ticked.clear();msg(runCycle?'Cycle requested. Approved actions are queued.':'Saved.');render();
+ }catch(e){msg('Save failed: '+e.message,true)}
+}
+document.addEventListener('click',e=>{const f=e.target.closest('[data-f]');if(f){filter=f.dataset.f;render()}});
+$('actions').addEventListener('change',e=>{const id=e.target.dataset.id;if(!id)return;e.target.checked?ticked.add(id):ticked.delete(id);render()});
+$('run').onclick=()=>apply('approved',true);
+$('saveOnly').onclick=()=>apply('approved',false);
+$('decline').onclick=()=>apply('declined',false);
+$('addCo').onclick=async()=>{const n=$('newCo').value.trim();if(!n||!live)return;msg('Saving…');try{await save('targets',d=>{if(!d.companies.some(c=>c.name.toLowerCase()===n.toLowerCase()))d.companies.push({name:n,status:'shortlisted',source:'you',notes:''})},`dashboard: add ${n}`);$('newCo').value='';msg('Added.');render()}catch(e){msg('Save failed: '+e.message,true)}};
+$('repo').value=cfg().repo;
+$('saveCfg').onclick=()=>{store.set('jh_repo',$('repo').value.trim());const t=$('tok').value.trim();if(t)store.set('jh_tok',t);$('tok').value='';load()};
+$('forget').onclick=()=>{store.del('jh_tok');live=false;S=JSON.parse(JSON.stringify(SEED));render();msg('Token removed from this browser.')};
+if(!cfg().tok)$('settings').open=true;
+load();
+}
+</script>
+</body>
+</html>
