@@ -47,6 +47,16 @@ table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:start;fon
 details{border-top:1px solid var(--rule);margin-top:24px;padding-top:10px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .log li{margin:4px 0}.log time{color:var(--mut);font-size:13px;white-space:nowrap;margin-inline-end:8px}
 .sample{font-size:13px;color:var(--warn)}
+
+.desk{border:2px solid var(--teal);padding:16px 18px;margin:14px 0 6px}
+.app{border-top:1px solid var(--rule);padding:12px 0}
+.app summary{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.app .why{font-size:13px;color:var(--mut)}
+.qa{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:start;margin:8px 0;font-size:14px}
+.qa div{background:var(--tint);padding:6px 8px;border-radius:4px;white-space:pre-wrap}
+.qa .q{grid-column:1/-1;background:none;padding:6px 0 0;font-weight:600}
+.small{min-height:36px;padding:4px 10px;font-size:14px}
+.pri{background:var(--teal);color:#fff;border-color:var(--teal)}
 @media(prefers-reduced-motion:reduce){.big{transition:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
 </style>
@@ -58,6 +68,12 @@ details{border-top:1px solid var(--rule);margin-top:24px;padding-top:10px}summar
   <p class="mut" id="sub">Tick the actions you want pursued, then run a cycle.</p>
   <p class="sample" id="sampleNote" hidden>Showing built-in starting data. Connect the repo below to see live state.</p>
   <div class="strip" id="strip"></div>
+
+  <section class="desk" id="deskSec">
+    <h2 style="border:0;padding:0;margin:0">Submit desk</h2>
+    <p class="mut" id="deskInfo">Applications that are fully prepared but need you for the final step (CAPTCHA, or answers employers require you to give yourself). Quickest first.</p>
+    <div id="desk"></div>
+  </section>
 
   <div class="grid">
     <section>
@@ -74,6 +90,8 @@ details{border-top:1px solid var(--rule);margin-top:24px;padding-top:10px}summar
       <p class="mut" id="lastCycle"></p>
     </aside>
   </div>
+
+  
 
   <h2 style="margin-top:36px">Applications</h2>
   <div class="scroll"><table class="stack"><thead><tr><th>Company</th><th>Role</th><th>Channel</th><th>Stage</th><th>Updated</th><th>Files</th></tr></thead><tbody id="pipe"></tbody></table></div>
@@ -120,20 +138,43 @@ function msg(t,err){$('msg').textContent=t;$('msg').className='msg'+(err?' err':
 const today=()=>new Date().toISOString().slice(0,10);
 const fmt=s=>{if(!s)return '—';const d=new Date(s);return isNaN(d)?esc(s):d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})};
 const LABEL={proposed:'Awaiting you',approved:'Approved',in_progress:'In progress',done:'Done',declined:'Declined'};
+const deskCache={};
+function deskKind(p){const n=(p.note||'').toLowerCase();if(/write[- ]it[- ]yourself|own words|bans ai|writing-first|write the letter/.test(n))return[3,'Write it yourself'];if(/captcha/.test(n)&&!/answer|legal|clearance|values|github/.test(n))return[1,'CAPTCHA only · ~2 min'];return[2,'A few answers needed · ~5 min']}
+function cleanLabel(k){return k.replace(/\\b|\^|\$|\(\?:|[\\()\[\]?*+]/g,' ').split('|')[0].replace(/\s+/g,' ').trim()}
+async function deskLoad(p){if(deskCache[p.id])return deskCache[p.id];const dir=(p.cv_path||'').split('/').slice(0,2).join('/');const out={answers:[],letter:''};
+ try{const j=await gh(dir+'/answers.json');const a=JSON.parse(b64d(j.content));out.answers=Object.entries(a).map(([k,v])=>[cleanLabel(k),String(v)])}catch(e){}
+ try{const j=await gh(dir+'/letter.txt');out.letter=b64d(j.content)}catch(e){}
+ return deskCache[p.id]=out}
+async function deskDownload(path){msg('Downloading…');try{const j=await gh(path);const bin=atob(j.content.replace(/\n/g,''));const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);const url=URL.createObjectURL(new Blob([u],{type:path.endsWith('.pdf')?'application/pdf':'application/octet-stream'}));const a=document.createElement('a');a.href=url;a.download=path.split('/').pop();document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);msg('')}catch(e){msg('Download failed: '+e.message,true)}}
+async function deskCopy(t,btn){try{await navigator.clipboard.writeText(t);btn.textContent='Copied';setTimeout(()=>btn.textContent='Copy',1200)}catch(e){msg('Copy blocked by the browser; select the text instead',true)}}
+async function deskMark(id,stage){msg('Saving…');try{await save('pipeline',d=>{for(const a of d.applications)if(a.id===id){a.stage=stage;a.updated=today();a.note=(a.note||'')+(stage==='submitted'?' | Submitted by Nathanael via Submit desk.':' | Skipped by Nathanael.')}},`desk: ${id} ${stage}`);msg(stage==='submitted'?'Marked submitted.':'Skipped.');render()}catch(e){msg('Save failed: '+e.message,true)}}
+function renderDesk(){const R=(S.pipeline.applications||[]).filter(p=>p.stage==='ready_for_you').map(p=>({p,k:deskKind(p)})).sort((a,b)=>a.k[0]-b.k[0]);
+ $('deskSec').hidden=!R.length;
+ $('desk').innerHTML=R.map(({p,k})=>`<details class="app" data-id="${esc(p.id)}"><summary><span class="tag">${esc(k[1])}</span><b>${esc(p.company)}</b> — ${esc(p.role)}</summary>
+  <p class="why">${esc(p.note||'')}</p>
+  <div class="row"><a class="btn small pri" href="${esc(p.link)}" target="_blank" rel="noopener">1. Open form</a>${p.cv_path?`<button class="btn small" data-dl="${esc(p.cv_path)}">2. Download CV</button>`:''}${p.letter_path?`<button class="btn small" data-dl="${esc(p.letter_path)}">Download letter</button>`:''}</div>
+  <div class="qa" data-qa="${esc(p.id)}"><span class="mut">Loading answers…</span></div>
+  <div class="row"><button class="btn small pri" data-mark="${esc(p.id)}" data-stage="submitted">3. Mark submitted</button><button class="btn small" data-mark="${esc(p.id)}" data-stage="closed">Skip</button></div></details>`).join('');}
+document.addEventListener('toggle',async e=>{const d=e.target;if(!(d instanceof HTMLDetailsElement)||!d.open||!d.dataset.id)return;const p=(S.pipeline.applications||[]).find(x=>x.id===d.dataset.id);if(!p||!live)return;const box=d.querySelector('[data-qa]');const c=await deskLoad(p);
+ const items=[...c.answers,...(c.letter?[['Cover letter text (for a text box)',c.letter]]:[])];
+ box.innerHTML=items.length?items.map(([q,a],i)=>`<span class="q">${esc(q)}</span><div>${esc(a)}</div><button class="btn small" data-copy="${i}">Copy</button>`).join(''):'<span class="mut">No stored answers; see form.md in the repo.</span>';
+ box._items=items},true);
+document.addEventListener('click',e=>{const t=e.target;if(t.dataset.dl){deskDownload(t.dataset.dl)}else if(t.dataset.copy!==undefined){const box=t.closest('[data-qa]');deskCopy(box._items[+t.dataset.copy][1],t)}else if(t.dataset.mark){deskMark(t.dataset.mark,t.dataset.stage)}});
 function render(){
  $('sampleNote').hidden=live;
+ renderDesk();
  const A=S.actions.actions||[],P=S.pipeline.applications||[],C=S.control||{};
  const cnt=s=>A.filter(a=>a.status===s).length;
  $('strip').innerHTML=[['Awaiting you',cnt('proposed')],['Approved, queued',cnt('approved')+cnt('in_progress')],['Applications',P.length],['Submitted',P.filter(a=>['submitted','interview','offer'].includes(a.stage)).length],['Cycles run',C.cycle_count||0]].map(([l,v])=>`<div><b>${esc(v)}</b><span class="mut">${esc(l)}</span></div>`).join('');
  const F=[['open','Open'],['proposed','Awaiting you'],['approved','Approved'],['done','Done'],['all','All']];
  $('filters').innerHTML=F.map(([k,l])=>`<button class="chip" data-f="${k}" aria-pressed="${filter===k}">${l}</button>`).join('');
  const vis=A.filter(a=>filter==='all'||(filter==='open'?['proposed','approved','in_progress'].includes(a.status):a.status===filter));
- $('actions').innerHTML=vis.length?vis.map(a=>{const can=a.status==='proposed';return `<label class="act st-${esc(a.status)}"><input type="checkbox" data-id="${esc(a.id)}" ${can?'':'disabled'} ${(!can&&a.status!=='declined')||ticked.has(a.id)?'checked':''}><div><div class="t">${esc(a.title)}</div><div class="meta"><span class="tag">${esc(LABEL[a.status]||a.status)}</span><span class="tag">${esc(a.type)}</span>${a.company?esc(a.company)+' · ':''}${a.role?esc(a.role)+' · ':''}${esc(a.updated||'')}</div>${a.why?`<div class="mut">${esc(a.why)}</div>`:''}${a.link?`<div class="meta"><a href="${esc(a.link)}" target="_blank" rel="noopener">Open listing</a></div>`:''}${a.result?`<div class="meta">Result: ${esc(a.result)}</div>`:''}</div></label>`}).join(''):'<p class="mut">Nothing here.</p>';
+ $('actions').innerHTML=vis.length?vis.map(a=>{const can=a.status==='proposed'||a.status==='approved';return `<label class="act st-${esc(a.status)}"><input type="checkbox" data-id="${esc(a.id)}" ${can?'':'disabled'} ${(a.status!=='proposed'&&a.status!=='approved'&&a.status!=='declined')||ticked.has(a.id)?'checked':''}><div><div class="t">${esc(a.title)}</div><div class="meta"><span class="tag">${esc(LABEL[a.status]||a.status)}</span><span class="tag">${esc(a.type)}</span>${a.company?esc(a.company)+' · ':''}${a.role?esc(a.role)+' · ':''}${esc(a.updated||'')}</div>${a.why?`<div class="mut">${esc(a.why)}</div>`:''}${a.link?`<div class="meta"><a href="${esc(a.link)}" target="_blank" rel="noopener">Open listing</a></div>`:''}${a.result?`<div class="meta">Result: ${esc(a.result)}</div>`:''}</div></label>`}).join(''):'<p class="mut">Nothing here.</p>';
  $('leverInfo').textContent=C.cycle_requested?`Cycle requested ${fmt(C.requested_at)}. It will be picked up at the next scheduled check.`:`${ticked.size} ticked. Running a cycle approves them and asks for the next round of work.`;
  $('run').disabled=!live||!!C.cycle_requested&&ticked.size===0;
  $('saveOnly').disabled=$('decline').disabled=!live||ticked.size===0;$('addCo').disabled=!live;
  $('lastCycle').textContent=C.last_cycle?`Last cycle: ${C.last_cycle.finished?fmt(C.last_cycle.finished):'running'}. ${C.last_cycle.summary||''}`:'No cycle run yet.';
- const STG={drafted:'Drafted',ready_for_you:'Ready for you to submit',submitted:'Submitted',interview:'Interview',offer:'Offer',closed:'Closed'};
+ const STG={drafted:'Drafted',ready_for_you:'In Submit desk',submitted:'Submitted',interview:'Interview',offer:'Offer',closed:'Closed'};
  $('pipe').innerHTML=P.length?P.map(p=>`<tr><td>${esc(p.company)}</td><td>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.role)}</a>`:esc(p.role)}</td><td>${esc(p.channel)}</td><td>${esc(STG[p.stage]||p.stage)}</td><td>${esc(p.updated)}</td><td>${[p.cv_path&&'CV',p.letter_path&&'Letter'].filter(Boolean).map(x=>esc(x)).join(', ')}</td></tr>`).join(''):'<tr><td colspan="6" class="mut">No applications yet.</td></tr>';
  $('cos').innerHTML=(S.targets.companies||[]).map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.status)}</td><td>${esc(c.source==='you'?'You':'Claude')}</td><td>${esc(c.notes)}</td></tr>`).join('');
  $('log').innerHTML=[...(S.log.entries||[])].reverse().slice(0,30).map(e=>`<li><time>${fmt(e.at)}</time>${esc(e.text)}</li>`).join('');
@@ -141,7 +182,7 @@ function render(){
 async function apply(newStatus,runCycle){
  if(!live)return;const ids=[...ticked];msg('Saving…');
  try{
-  if(ids.length)await save('actions',d=>{for(const a of d.actions)if(ids.includes(a.id)&&a.status==='proposed'){a.status=newStatus;a.updated=today()}},`dashboard: ${newStatus} ${ids.join(', ')}`);
+  if(ids.length)await save('actions',d=>{for(const a of d.actions)if(ids.includes(a.id)&&(a.status==='proposed'||(newStatus==='declined'&&a.status==='approved'))){a.status=newStatus;a.updated=today()}},`dashboard: ${newStatus} ${ids.join(', ')}`);
   if(runCycle)await save('control',d=>{d.cycle_requested=true;d.requested_at=new Date().toISOString()},'dashboard: request cycle');
   ticked.clear();msg(runCycle?'Cycle requested. Approved actions are queued.':'Saved.');render();
  }catch(e){msg('Save failed: '+e.message,true)}
